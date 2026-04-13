@@ -1,0 +1,81 @@
+const { default: makeWASocket, useMultiFileAuthState } = require("@whiskeysockets/baileys");
+
+let parole = {
+    parola1: 0,
+    parola2: 0,
+    parola3: 0
+};
+
+// 🧠 contatore per utente
+let utenti = {};
+
+function aggiornaUtente(nome, parola) {
+    if (!utenti[nome]) {
+        utenti[nome] = 0;
+    }
+    utenti[nome]++;
+}
+
+function classifica() {
+    let lista = Object.entries(utenti);
+
+    lista.sort((a, b) => b[1] - a[1]);
+
+    let testo = "🏆 CLASSIFICA PAROLACCE:\n\n";
+
+    if (lista.length === 0) return "Nessun dato ancora 😄";
+
+    lista.forEach((u, i) => {
+        testo += `${i + 1}. ${u[0]} — ${u[1]} volte\n`;
+    });
+
+    return testo;
+}
+
+async function startBot() {
+    const { state, saveCreds } = await useMultiFileAuthState("auth");
+
+    const sock = makeWASocket({
+        auth: state,
+        printQRInTerminal: true
+    });
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("messages.upsert", async ({ messages }) => {
+        const msg = messages[0];
+        if (!msg.message) return;
+
+        const testo =
+            msg.message.conversation ||
+            msg.message.extendedTextMessage?.text;
+
+        if (!testo) return;
+
+        const lower = testo.toLowerCase();
+        const sender = msg.pushName || "anonimo";
+
+        // 📊 controllo parole
+        for (let parola in parole) {
+            if (lower.includes(parola)) {
+                parole[parola]++;
+                aggiornaUtente(sender, parola);
+
+                await sock.sendMessage(msg.key.remoteJid, {
+                    text: `📊 "${parola}" contata! Totale: ${parole[parola]}`
+                });
+            }
+        }
+
+        // 🏆 comando classifica
+        if (lower === "!cl") {
+            const testoCL = classifica();
+
+            await sock.sendMessage(msg.key.remoteJid, {
+                text: testoCL
+            });
+        }
+    });
+}
+
+startBot();
